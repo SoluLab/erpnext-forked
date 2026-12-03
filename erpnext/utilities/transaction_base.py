@@ -415,20 +415,37 @@ class TransactionBase(StatusUpdater):
 		if self.doctype != "Request for Quotation":
 			self.calculate_taxes_and_totals()
 
-	def refresh_items_with_changed_item_code(self):
-		"""Rows whose item changed since the last save get the new item's details, as the form does."""
+	def refresh_changed_items(self):
+		"""Rows whose item or UOM changed since the last save are refreshed, as the form does."""
 		before = self.get_doc_before_save()
 		if not before:
 			return
 
 		for item_obj in self.get("items"):
 			previous = before.get("items", {"name": item_obj.name})
-			if not item_obj.item_code or not previous or previous[0].item_code == item_obj.item_code:
+			if not item_obj.item_code or not previous:
 				continue
 
 			sent_values = get_values_changed_since(item_obj, previous[0])
-			self.refresh_item_details(item_obj, reset_item_details=True, from_client=False)
+			if previous[0].item_code != item_obj.item_code:
+				self.refresh_item_details(item_obj, reset_item_details=True, from_client=False)
+			elif item_obj.uom and previous[0].uom != item_obj.uom:
+				self.refresh_uom_details(item_obj, keep_conversion_factor="conversion_factor" in sent_values)
+			else:
+				continue
+
 			item_obj.update(sent_values)
+
+	def refresh_uom_details(self, item_obj: object, keep_conversion_factor: bool = False) -> None:
+		"""Fetch the conversion factor and price of the row's UOM, keeping its margin and discount."""
+		if not keep_conversion_factor:
+			item_obj.conversion_factor = None
+
+		item_details = self.fetch_item_details(item_obj, from_client=False)
+		item_obj.conversion_factor = item_details.conversion_factor
+		item_obj.price_list_rate = item_details.price_list_rate
+		self.set_item_rate_and_discounts(item_obj, item_details)
+		self.conversion_factor(item_obj, item_details)
 
 	def refresh_item_details(
 		self, item_obj: object, reset_item_details: bool = False, from_client: bool = True
