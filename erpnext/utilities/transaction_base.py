@@ -421,6 +421,8 @@ class TransactionBase(StatusUpdater):
 		if not before:
 			return
 
+		price_list_field = "selling_price_list" if self.get("selling_price_list") else "buying_price_list"
+		price_list_changed = before.get(price_list_field) != self.get(price_list_field)
 		for item_obj in self.get("items"):
 			previous = before.get("items", {"name": item_obj.name})
 			if not item_obj.item_code or not previous:
@@ -431,6 +433,8 @@ class TransactionBase(StatusUpdater):
 				self.refresh_item_details(item_obj, reset_item_details=True, from_client=False)
 			elif item_obj.uom and previous[0].uom != item_obj.uom:
 				self.refresh_uom_details(item_obj, keep_conversion_factor="conversion_factor" in sent_values)
+			elif price_list_changed or previous[0].get("batch_no") != item_obj.get("batch_no"):
+				self.refresh_item_price(item_obj)
 			else:
 				continue
 
@@ -446,6 +450,16 @@ class TransactionBase(StatusUpdater):
 		item_obj.price_list_rate = item_details.price_list_rate
 		self.set_item_rate_and_discounts(item_obj, item_details)
 		self.conversion_factor(item_obj, item_details)
+
+	def refresh_item_price(self, item_obj: object) -> None:
+		"""Fetch the row's price again, keeping its margin and discount. A row with no price is left alone."""
+		item_details = self.fetch_item_details(item_obj, from_client=False)
+		price_list_rate = flt(item_details.price_list_rate)
+		if not price_list_rate or price_list_rate == flt(item_obj.price_list_rate):
+			return
+
+		item_obj.price_list_rate = price_list_rate
+		self.set_item_rate_and_discounts(item_obj, item_details)
 
 	def refresh_item_details(
 		self, item_obj: object, reset_item_details: bool = False, from_client: bool = True
